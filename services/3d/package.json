@@ -1,0 +1,17 @@
+{
+  "name": "offcut-3d-service",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Turns product photos into web-ready 3D garment models (Tripo + glTF optimisation).",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": { "start": "node src/index.js", "test": "node test/run.mjs" },
+  "dependencies": {
+    "@gltf-transform/core": "^4.2.1",
+    "@gltf-transform/extensions": "^4.2.1",
+    "@gltf-transform/functions": "^4.2.1",
+    "express": "4.21.2",
+    "meshoptimizer": "^0.22.0",
+    "sharp": "^0.35.5"
+  }
+}
