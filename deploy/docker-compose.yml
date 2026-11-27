@@ -1,0 +1,63 @@
+# OFFCUT Kids store (clothing.mohsindesigns.com). Self-contained: everything lives in /var/opt/offcut,
+# on its own private network. It does not use or touch any other project on this server.
+# Public traffic: Cloudflare (proxied DNS + Origin Rule -> port 2053) -> caddy (Origin Certificate, Cloudflare IPs only).
+name: offcut
+services:
+  web:
+    image: offcut-kids:${OFFCUT_TAG}
+    container_name: offcut-web
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATA_DIR: /data
+    volumes:
+      - ./data:/data
+    networks: [offcut]
+    mem_limit: 768m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  three-d:
+    # OFFCUT 3D service (3d.mohsindesigns.com): product photos -> 3D models with the caller's own Tripo key.
+    image: offcut-3d:${OFFCUT_TAG}
+    container_name: offcut-3d
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATA_DIR: /data
+      PUBLIC_URL: https://3d.mohsindesigns.com
+      SERVICE_TOKENS: ${RACK3D_SERVICE_TOKEN},${RACK3D_PAIRO_TOKEN}
+    volumes:
+      - ./data-3d:/data
+    networks: [offcut]
+    mem_limit: 1536m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    # Public entry on port 2053 (Cloudflare only) with the Cloudflare Origin Certificate.
+    image: caddy:2-alpine
+    container_name: offcut-caddy
+    restart: unless-stopped
+    ports:
+      - "2053:2053"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/certs:ro
+      - ./caddy-data:/data
+    depends_on: [web, three-d]
+    networks: [offcut]
+    mem_limit: 128m
+    logging:
+      driver: json-file
+      options: { max-size: "5m", max-file: "2" }
+
+
+networks:
+  offcut:
+    name: offcut_net
