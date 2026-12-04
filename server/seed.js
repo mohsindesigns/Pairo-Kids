@@ -12,11 +12,11 @@ export const SIZES = ['0-3M', '3-6M', '6-12M', '12-18M', '18-24M', '2Y', '3Y', '
 const DEFAULT_SETTINGS = {
   store_name: 'Pairo Kids',
   brand_word: 'PAIRO',
-  currency: 'usd',
+  currency: 'pkr',
   tax_rate: '0',
   order_seq: '1000',
   low_stock: '3',
-  announcement: 'Free shipping on orders over $75 · Easy 30-day returns',
+  announcement: 'Free delivery across Pakistan on orders over PKR 5,000 · Easy 30-day returns',
   support_email: '',
   return_policy: 'Unworn pieces with tags can be returned within 30 days for a full refund.'
 };
@@ -124,11 +124,11 @@ export function seed(rootDir) {
       });
     });
 
-    const dom = Number(run(`INSERT INTO shipping_zones (name, countries) VALUES ('Domestic', '["US"]')`).lastInsertRowid);
-    run('INSERT INTO shipping_rates (zone_id, name, price, free_over, min_days, max_days) VALUES (?, ?, ?, ?, ?, ?)', dom, 'Standard', 595, 7500, 3, 5);
-    run('INSERT INTO shipping_rates (zone_id, name, price, free_over, min_days, max_days) VALUES (?, ?, ?, ?, ?, ?)', dom, 'Express', 1495, null, 1, 2);
+    const dom = Number(run(`INSERT INTO shipping_zones (name, countries) VALUES ('Pakistan', '["PK"]')`).lastInsertRowid);
+    run('INSERT INTO shipping_rates (zone_id, name, price, free_over, min_days, max_days) VALUES (?, ?, ?, ?, ?, ?)', dom, 'Standard delivery', 25000, 500000, 3, 5);
+    run('INSERT INTO shipping_rates (zone_id, name, price, free_over, min_days, max_days) VALUES (?, ?, ?, ?, ?, ?)', dom, 'Express delivery', 50000, null, 1, 2);
     const intl = Number(run(`INSERT INTO shipping_zones (name, countries) VALUES ('Rest of world', '["*"]')`).lastInsertRowid);
-    run('INSERT INTO shipping_rates (zone_id, name, price, free_over, min_days, max_days) VALUES (?, ?, ?, ?, ?, ?)', intl, 'International tracked', 1995, 20000, 7, 14);
+    run('INSERT INTO shipping_rates (zone_id, name, price, free_over, min_days, max_days) VALUES (?, ?, ?, ?, ?, ?)', intl, 'International tracked', 450000, 4000000, 7, 14);
 
     run(`INSERT INTO coupons (code, type, value, min_subtotal) VALUES ('WELCOME10', 'percent', 10, 0)`);
   });

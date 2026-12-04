@@ -146,7 +146,14 @@
   }
 
   // Wrap a loaded scene so its top-centre sits at the origin; return group + size (unit height)
-  function normalise(scene) {
+  function normalise(source) {
+    // Cached scenes are immutable templates. Each rack mount owns its transforms
+    // and materials; geometry and textures can still be shared safely.
+    var scene = source.clone(true);
+    scene.traverse(function (o) {
+      if (!o.isMesh || !o.material) return;
+      o.material = Array.isArray(o.material) ? o.material.map(function (m) { return m.clone(); }) : o.material.clone();
+    });
     var box = new T.Box3().setFromObject(scene);
     var size = box.getSize(new T.Vector3());
     var c = box.getCenter(new T.Vector3());
@@ -279,12 +286,14 @@
       self.items.push(item);
       pivot.visible = false;
       loadModel(it.lo).then(function (scene) {
+        if (!self.alive) return;
         var g = normalise(scene);
         self._mount(item, g);
         done++;
         o.onProgress && o.onProgress(done / total);
         if (done === total) self._ready();
       }).catch(function (e) {
+        if (!self.alive) return;
         done++;
         self.failed = (self.failed || 0) + 1;
         self.failReason = String(e && e.message || e);
@@ -295,7 +304,7 @@
     });
 
     this._loop = this._loop.bind(this);
-    requestAnimationFrame(this._loop);
+    this._frame = requestAnimationFrame(this._loop);
     if ('IntersectionObserver' in window) {
       this._io = new IntersectionObserver(function (en) { self.visible = en[0].isIntersecting; });
       this._io.observe(this.canvas);
@@ -319,6 +328,7 @@
     var self = this;
     if (this.failed) { this.o.onFail && this.o.onFail(this.failReason || 'model load failed'); return; }
     this.ready = true;
+    this.resize(); // garment sizes are known now → re-frame the rail (matters on phones)
     this.layoutRack(-1, true);
     this.railScale = { v: 0 };
     this.items.forEach(function (it) { it.state.op = 0; it.state.y = self.railY + 1.6; });
@@ -333,7 +343,7 @@
     this.items.forEach(function (it, i) {
       var st = it.state;
       gsap.to(st, { y: self.railY, op: 1, duration: 1.6, ease: 'expo.out', delay: (delay || 0) + 0.5 + Math.abs(i - (self.items.length - 1) / 2) * 0.07 });
-      gsap.delayedCall((delay || 0) + 0.9 + i * 0.03, function () { it.swingZv += (i % 2 ? 1 : -1) * 2.2; });
+      it.introSwing = gsap.delayedCall((delay || 0) + 0.9 + i * 0.03, function () { it.swingZv += (i % 2 ? 1 : -1) * 2.2; });
     });
   };
 
@@ -429,6 +439,7 @@
     if (!url) return Promise.resolve();
     if (it.hi[ci]) { if (it.model !== it.hi[ci]) this._swap(it, it.hi[ci]); return Promise.resolve(); }
     return loadModel(url).then(function (scene) {
+      if (!self.alive) return;
       var g = normalise(scene);
       it.hi[ci] = g;
       if (self.sel === it.i && (self.color || 0) === ci) self._swap(it, g);
@@ -447,9 +458,10 @@
     this.color = ci;
     this.spinLock = true;
     var start = this.spin.yaw;
-    var p = it.hi[ci] ? Promise.resolve() : loadModel(ci ? it.def.alt : it.def.hi).then(function (sc) { it.hi[ci] = normalise(sc); });
+    var p = it.hi[ci] ? Promise.resolve() : loadModel(ci ? it.def.alt : it.def.hi).then(function (sc) { if (self.alive) it.hi[ci] = normalise(sc); });
     gsap.to(this.spin, { yaw: start + PI, duration: 0.55, ease: 'power2.in', onComplete: function () {
       p.then(function () {
+        if (!self.alive) return;
         if (self.sel === it.i && it.hi[ci]) self._swap(it, it.hi[ci]);
         // garment was at back-facing; continue round to the front
         gsap.to(self.spin, { yaw: start + 2 * PI, duration: 1.1, ease: 'expo.out', onComplete: function () { self.spin.yaw = start; self.spinLock = false; } });
@@ -536,13 +548,21 @@
     // fit the rack width on narrow screens
     var need = 3.9;
     var halfW = Math.tan((this.cam.fov * PI / 180) / 2) * a;
-    this.dist = Math.max(4.9, (need / 2) / halfW + 0.5);
+    if (w < 700) {
+      // phones: frame the actual rail (plus room for the gap a hovered piece opens) instead of the desktop margin,
+      // so the whole rack fits the screen width as large as possible
+      var xs = this.items && this.items.length ? this.slots() : null;
+      var span = xs ? xs[xs.length - 1] - xs[0] + 0.7 : 3.2;
+      this.dist = Math.max(3, ((span + 0.55) / 2) / halfW + 0.15);
+    } else {
+      this.dist = Math.max(4.9, (need / 2) / halfW + 0.5);
+    }
     this.cam.updateProjectionMatrix();
   };
 
   Rack3D.prototype._loop = function () {
     if (!this.alive) return;
-    requestAnimationFrame(this._loop);
+    this._frame = requestAnimationFrame(this._loop);
     var dt = Math.min(0.05, this.clock.getDelta());
     if (!this.visible) return;
     var t = this.clock.elapsedTime, self = this;
@@ -622,6 +642,13 @@
 
   Rack3D.prototype.dispose = function () {
     this.alive = false;
+    if (this._frame) cancelAnimationFrame(this._frame);
+    gsap.killTweensOf(this.spin);
+    if (this.railScale) gsap.killTweensOf(this.railScale);
+    this.items.forEach(function (it) {
+      gsap.killTweensOf(it.state);
+      if (it.introSwing) it.introSwing.kill();
+    });
     var c = this.canvas;
     c.removeEventListener('pointermove', this._pm); c.removeEventListener('pointerdown', this._pd);
     window.removeEventListener('pointerup', this._pu); c.removeEventListener('pointerleave', this._pl);

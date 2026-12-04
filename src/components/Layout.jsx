@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useStore } from '../store/StoreContext.jsx';
+import logoImg from '../assets/Pairo-kid-png-file.png';
 import { api, money, sizeLabel } from '../lib/api.js';
 import { useSeo } from '../lib/seo.js';
 import { IconBag, IconSearch, IconUser, IconClose, IconMenu, IconMinus, IconPlus, IconLock } from './Icons.jsx';
@@ -30,18 +31,19 @@ function Header() {
   const loc = useLocation();
   useEffect(() => { setMenu(false); setSearch(false); }, [loc.pathname, loc.search]);
   const go = (e) => { e.preventDefault(); if (q.trim()) nav('/shop?q=' + encodeURIComponent(q.trim())); };
-  const links = [['/shop', 'Shop all'], ['/shop?age=baby', 'Baby 0–24m'], ['/shop?age=toddler', 'Toddler 2–5y'], ['/fit', 'Size & try-on'], ...(content.menu || []).slice(0, 2).map((c) => ['/shop/' + c.slug, c.name])];
+  // Shop all · store categories (Boys / Girls / Kids) · size finder
+  const catLinks = (content.menu || []).slice(0, 3).map((c) => ['/shop/' + c.slug, c.name.replace(/\s+clothing$/i, '')]);
+  const links = [['/shop', 'Shop all'], ...catLinks, ['/fit', 'Size & try-on']];
   return (
     <header className="hdr">
       <div className="hdr-in">
         <button className="icon-btn show-sm" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{menu ? <IconClose /> : <IconMenu />}</button>
         <nav className={`hdr-nav ${menu ? 'open' : ''}`} aria-label="Primary">
-          {links.map(([to, l], i) => <NavLink key={to} to={to} className={`hdr-link ${i > 3 ? 'hdr-link-extra' : ''}`} end>{l}</NavLink>)}
+          {links.map(([to, l], i) => <NavLink key={to} to={to} className={`hdr-link ${i > 4 ? 'hdr-link-extra' : ''}`} end>{l}</NavLink>)}
           <Link to="/track" className="hdr-link show-sm">Track an order</Link>
         </nav>
         <Link to="/" className="logo" aria-label={settings.store_name + ' home'}>
-          <span className="logo-word">{settings.brand_word || 'PAIRO'}</span>
-          <span className="logo-kids">kids</span>
+          <img src={logoImg} alt={settings.store_name || "Pairo Kids"} className="logo-img" />
         </Link>
         <div className="hdr-actions">
           <button className="icon-btn" aria-label="Search" onClick={() => setSearch(!search)}><IconSearch /></button>

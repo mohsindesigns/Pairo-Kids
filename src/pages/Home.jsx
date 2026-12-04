@@ -4,9 +4,29 @@ import { useStore } from '../store/StoreContext.jsx';
 import { api, money } from '../lib/api.js';
 import ProductCard from '../components/ProductCard.jsx';
 import { IconArrow, IconLeaf, IconReturn, IconTruck, IconHeart } from '../components/Icons.jsx';
+import ProductRail from '../components/ProductRail.jsx';
+import { HomeBanner, SeasonalCollections, MixMatch, StoryCta } from '../components/HomeSections.jsx';
 
 const RackHero = lazy(() => import('../components/RackHero.jsx'));
 const ICONS = [IconLeaf, IconHeart, IconTruck, IconReturn];
+const CARD_THEMES = ['sky', 'rose', 'sun', 'mint', 'lilac'];
+const CAROUSEL_CATS = ['boys-clothing', 'girls-clothing'];
+
+// Up to 3 product cut-outs per category card: the category's own image first, then a spread of its products.
+function coverImages(cat, products) {
+  const own = products.filter((p) => p.category_slug === cat.slug && p.images?.[0]).map((p) => p.images[0]);
+  const spread = own.length > 2 ? [own[0], own[Math.floor(own.length / 2)], own[own.length - 1]] : own;
+  return [...new Set([cat.image, ...spread].filter(Boolean))].slice(0, 3);
+}
+
+// Round-robin across categories so the home grid isn't all from one category.
+function mixByCategory(products, n) {
+  const groups = {};
+  for (const p of products) (groups[p.category_slug || ''] ||= []).push(p);
+  const lists = Object.values(groups), out = [];
+  for (let i = 0; out.length < n && lists.some((l) => l[i]); i++) for (const l of lists) if (l[i] && out.length < n) out.push(l[i]);
+  return out;
+}
 
 export default function Home() {
   const { settings, addItem, content } = useStore();
@@ -16,33 +36,53 @@ export default function Home() {
   const [cats, setCats] = useState([]);
   const nav = useNavigate();
 
+  const [all, setAll] = useState([]);
+
   useEffect(() => {
     api('/rack').then(setRack).catch(() => setRack([]));
     api('/products?featured=1').then(setFeatured).catch(() => {});
+    api('/products').then(setAll).catch(() => {});
     api('/categories').then(setCats).catch(() => {});
   }, []);
 
+  const liveCats = cats.filter((c) => c.count > 0);
+  // "Little favourites" carousel: Boys + Girls only, alternating. Featured products go first when set.
+  const pool = (featured.length ? featured : all).filter((p) => CAROUSEL_CATS.includes(p.category_slug));
+  const picks = mixByCategory(pool, 16);
+  const kids = all.filter((p) => p.category_slug === 'kids-clothing').slice(0, 16);
+  // 'More to love': every category mixed, from the other end of the catalog so it doesn't repeat the first carousel
+  const more = mixByCategory([...all].reverse(), 16);
+
   const body = (
     <>
-      <section className="wrap sec-sm" aria-labelledby="ageTitle">
-        <h2 id="ageTitle" className="sr-only">Shop by age</h2>
-        <div className="age-grid">
-          <Link to="/shop?age=baby" className="age-card tint-peach">
-            <span className="eyebrow">{h.baby_eyebrow}</span>
-            <span className="age-title">{h.baby_title}</span>
-            <span className="age-sub">{h.baby_text}</span>
-            <span className="age-go"><IconArrow /></span>
-            <span className="blob blob-a" aria-hidden="true" />
-          </Link>
-          <Link to="/shop?age=toddler" className="age-card tint-sky">
-            <span className="eyebrow">{h.toddler_eyebrow}</span>
-            <span className="age-title">{h.toddler_title}</span>
-            <span className="age-sub">{h.toddler_text}</span>
-            <span className="age-go"><IconArrow /></span>
-            <span className="blob blob-b" aria-hidden="true" />
-          </Link>
-        </div>
-      </section>
+      {liveCats.length > 0 && (
+        <section className="wrap sec-sm" aria-labelledby="catTitle">
+          <h2 id="catTitle" className="sr-only">Shop by category</h2>
+          <div className={`cc-grid n${Math.min(liveCats.length, 3)}`}>
+            {liveCats.map((c, i) => {
+              const title = c.name.replace(/\s+clothing$/i, '');
+              const imgs = coverImages(c, all);
+              return (
+                <Link key={c.id} to={'/shop/' + c.slug} className={`cc-card cc-${CARD_THEMES[i % CARD_THEMES.length]}`}>
+                  <span className="cc-visual" aria-hidden="true">
+                    <span className="cc-plate" />
+                    <span className="cc-spark cc-spark-a" /><span className="cc-spark cc-spark-b" />
+                    {imgs.map((src, k) => <img key={src} className={`cc-img cc-img-${imgs.length === 1 ? 'main' : ['main', 'left', 'right'][k]}`} src={src} alt="" loading="lazy" />)}
+                  </span>
+                  <span className="cc-body">
+                    <span className="cc-head">
+                      <span className="cc-title">{title}</span>
+                      <span className="cc-count">{c.count} {c.count === 1 ? 'piece' : 'pieces'}</span>
+                    </span>
+                    {c.description && <span className="cc-sub">{c.description}</span>}
+                    <span className="cc-cta">Shop {title} <IconArrow size={18} /></span>
+                  </span>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       <section className="wrap sec-sm">
         <Link to="/fit" className="fit-band">
@@ -52,30 +92,7 @@ export default function Home() {
         </Link>
       </section>
 
-      <section className="wrap sec-sm" aria-labelledby="featTitle">
-        <div className="sec-head">
-          <div>
-            <div className="eyebrow muted">{h.featured_eyebrow}</div>
-            <h2 id="featTitle" className="h2">{h.featured_title}</h2>
-          </div>
-          <Link to="/shop" className="btn btn-ghost">Shop all <IconArrow size={16} /></Link>
-        </div>
-        <div className="pgrid">{featured.map((p, i) => <ProductCard key={p.id} p={p} i={i} />)}</div>
-      </section>
-
-      {cats.length > 0 && (
-        <section className="wrap sec-sm" aria-labelledby="catTitle">
-          <div className="sec-head"><h2 id="catTitle" className="h2">Shop by category</h2></div>
-          <div className="cat-row">
-            {cats.filter((c) => c.count > 0).map((c, i) => (
-              <Link key={c.id} to={'/shop/' + c.slug} className={`cat-chip tint-${['peach', 'sage', 'sky', 'butter', 'lilac'][i % 5]}`}>
-                {c.image && <img src={c.image} alt="" className="cat-img" />}
-                <span>{c.name}</span><small>{c.count} {c.count === 1 ? 'piece' : 'pieces'}</small>
-              </Link>
-            ))}
-          </div>
-        </section>
-      )}
+      <ProductRail id="featTitle" eyebrow={h.featured_eyebrow} title={h.featured_title} items={picks} more="/shop" moreLabel="Shop all" />
 
       {Array.isArray(h.values) && h.values.length > 0 && (
         <section className="wrap sec-sm">
@@ -84,10 +101,22 @@ export default function Home() {
           </ul>
         </section>
       )}
+
+      <HomeBanner />
+
+      {kids.length > 0 && <ProductRail id="kidsTitle" eyebrow="Kids clothing" title="Made for little ones" items={kids} more="/shop/kids-clothing" moreLabel="Shop Kids" tintFrom={2} />}
+
+      <SeasonalCollections />
+
+      <MixMatch />
+
+      {more.length > 0 && <ProductRail id="moreTitle" eyebrow="Shop the collection" title="More to love" items={more} more="/shop" moreLabel="Shop all" tintFrom={4} />}
+
+      <StoryCta />
     </>
   );
   if (rack === null) return <div className="rack-fallback" />;
-  if (!rack.length) return body; // nothing arranged on the 3D rack yet
+  // With no store products on the rack, RackHero shows its built-in 3D showcase pieces as "Coming soon".
   return (
     <Suspense fallback={<div className="rack-fallback" />}>
       <RackHero rack={rack} content={h} brand={settings.brand_word || 'PAIRO'} fmt={(c) => money(c)} onAdd={(p, v) => addItem(p, v)} onView={(slug) => nav('/product/' + slug)}>

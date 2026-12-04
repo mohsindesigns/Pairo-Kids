@@ -680,6 +680,7 @@ export default class RackHero extends React.Component {
       lookIdx: 'Look ' + this.pad(s.look + 1) + ' / ' + this.pad(NL),
       viewTop: this.fn('viewTop', () => { const lk = this.L()[this.state.look]; this.jumpToProduct(lk.top.p, lk.top.c); }),
       shopTop: this.fn('shopTop', () => { const lk = this.L()[this.state.look]; const d = this.dbP(lk.top.p); if (d && this.props.onView) this.props.onView(d.slug); }),
+      lookShoppable: !!this.dbP(this.L()[s.look].top.p),
       prevL: this.fn('prevL', () => this.goRing(this.mod(Math.round(this.ring.p) - 1, NL))),
       nextL: this.fn('nextL', () => this.goRing(this.mod(Math.round(this.ring.p) + 1, NL))),
       rDown: this.fn('rDown', (e) => this.rDown(e)),
@@ -794,85 +795,7 @@ export default class RackHero extends React.Component {
 
 {this.props.children}
 
-<section id="campaign" aria-labelledby="campTitle" className="wrap sec">
-<div className="rv sec-head">
-<div>
-<div className="eyebrow muted">{t('campaign_eyebrow', 'Campaign')}</div>
-<h2 id="campTitle" className="display">{t('campaign_title', 'Rack 01')}<span className="accent">.</span></h2>
-</div>
-<p className="muted" style={{ maxWidth: 300, margin: 0 }}>{t('campaign_text', 'Ten little pieces made for crawling, climbing, puddle-jumping and nap time.')}</p>
-</div>
-<div className="edwrap" ref={V.rEd}>
-<img ref={V.rEdImg} src="/assets/campaign/campaign-1.webp" alt="Campaign photo: the camel overcoat, indigo trucker jacket and orange knit vest" />
-</div>
-<div className="split" style={{ marginTop: 'clamp(60px, 8vw, 130px)' }}>
-<div className="porth rv" ref={V.rPort}>
-<img ref={V.rPortImg} src="/assets/campaign/campaign-2.webp" alt="Campaign photo: the ecru heavy hoodie" />
-</div>
-<div className="rv" style={{ flex: '1 1 360px', paddingBottom: 12 }}>
-<div className="eyebrow muted">{t('feature_eyebrow', 'Featured · Heavy Hoodie, Ecru')}</div>
-<p className="big-quote">{t('feature_quote', 'Ten pieces. One rail. Everything wears with everything.')}</p>
-<div className="row" style={{ justifyContent: 'flex-start', marginTop: 32, gap: 12 }}>
-<button type="button" className="btn btn-primary btn-lg" onClick={V.shopHoodie}><span>{t('feature_button', 'Shop the hoodie')}</span>{arrowR}</button>
-<a className="btn btn-ghost btn-lg" href="#look">See the looks</a>
-</div>
-</div>
-</div>
-</section>
 
-<section id="look" aria-labelledby="lookTitle" className="wrap sec">
-<div className="rv sec-head">
-<div>
-<div className="eyebrow muted">{t('look_eyebrow', 'Lookbook')}</div>
-<h2 id="lookTitle" className="display">{t('look_title', 'Try the look')}<span className="accent">.</span></h2>
-</div>
-<p className="muted" style={{ maxWidth: 300, margin: 0 }}>{t('look_text', 'Six outfits pulled straight off the rack. Drag the lineup, or tap a look to bring it forward.')}</p>
-</div>
-<div className="look-grid">
-<div className="rv" style={{ flex: '999 1 560px', minWidth: 0 }}>
-<div className="ring nocur" ref={V.rRing} onPointerDown={V.rDown} onPointerMove={V.rMove} onPointerUp={V.rUp} onPointerLeave={V.rLeave} onPointerCancel={V.rUp} onMouseEnter={V.curDrag}>
-{V.looks.map((l, i) => (
-<div className="lk" key={i} ref={l.ref}>
-<div className="floor"></div>
-<img src={l.img} alt="" style={{ height: l.h }} draggable="false" />
-<button type="button" className="lkhit" onClick={l.go} aria-label={l.label}></button>
-</div>))}
-</div>
-<div className="look-bar">
-<div>
-<div className="eyebrow muted">{V.lookIdx}</div>
-<div ref={V.rLookName} className="look-name">{V.look.name}</div>
-</div>
-<div className="row" style={{ gap: 8 }}>
-<button type="button" className="ctl" aria-label="Previous look" onClick={V.prevL}>{arrowL}</button>
-<button type="button" className="ctl" aria-label="Next look" onClick={V.nextL}>{arrowR}</button>
-</div>
-</div>
-</div>
-<aside className="rv look-panel" ref={V.rPanel} aria-label="In this look">
-<div className="look-panel-head"><span className="eyebrow">In this look</span></div>
-<div className="lr">
-<div className="th thc"><img src={V.lookTop.img} alt="" /></div>
-<div style={{ minWidth: 0 }}>
-<div className="eyebrow muted">{V.lookTop.cat}</div>
-<div className="lr-name">{V.lookTop.name}</div>
-<button type="button" className="txtlink" onClick={V.viewTop}>Spin it on the rack</button>
-</div>
-<div className="lr-price">{V.lookTop.price}</div>
-</div>
-{V.lookItems.map((it, i) => (
-<div className="lr" key={i}>
-<div className="th"><img src={V.look.img} alt="" style={{ height: it.ih, top: it.it }} /></div>
-<div style={{ minWidth: 0 }}>
-<div className="eyebrow muted">{it.cat} · styled with</div>
-<div className="lr-name">{it.name}</div>
-</div>
-<div></div>
-</div>))}
-<button type="button" className="btn btn-primary btn-lg" style={{ width: '100%', marginTop: 18 }} onClick={V.shopTop}><span>Shop this look's top</span>{arrowR}</button>
-</aside>
-</div>
-</section>
 </div>
     );
   }

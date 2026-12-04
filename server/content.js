@@ -13,7 +13,7 @@ export const HOME_DEFAULTS = {
   values: [
     { title: 'Soft on skin', text: 'Breathable cotton & tagless labels' },
     { title: 'Made to be played in', text: 'Reinforced knees & nickel-free snaps' },
-    { title: 'Free shipping', text: 'On orders over $75' },
+    { title: 'Free delivery', text: 'Across Pakistan on orders over PKR 5,000' },
     { title: 'Easy returns', text: '30 days, no fuss' }
   ],
   campaign_eyebrow: 'Campaign', campaign_title: 'Rack 01', campaign_text: 'Ten little pieces made for crawling, climbing, puddle-jumping and nap time.',

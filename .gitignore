@@ -5,3 +5,6 @@ dist
 server/data
 *.log
 .claude/settings.local.json
+
+# original design/product source images (copies live in public/assets)
+assets-source

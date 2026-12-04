@@ -10,7 +10,7 @@ export default function Checkout() {
   const { cart, customer, settings } = useStore();
   const [sp] = useSearchParams();
   const saved = (() => { try { return JSON.parse(localStorage.getItem(ADDR_KEY)) || {}; } catch { return {}; } })();
-  const [f, setF] = useState({ email: '', name: '', phone: '', line1: '', line2: '', city: '', state: '', postal: '', country: 'US', notes: '', ...saved });
+  const [f, setF] = useState({ email: '', name: '', phone: '', line1: '', line2: '', city: '', state: '', postal: '', country: 'PK', notes: '', ...saved });
   const [coupon, setCoupon] = useState('');
   const [applied, setApplied] = useState('');
   const [rate, setRate] = useState(null);
