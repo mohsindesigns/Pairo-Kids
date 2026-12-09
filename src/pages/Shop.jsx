@@ -20,6 +20,17 @@ export default function Shop() {
     api('/products?' + p).then(setItems).catch(() => setItems([]));
   }, [category, q, age, size, color, sort]);
 
+  const [open, setOpen] = useState(false);
+  const [allColors, setAllColors] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const k = (e) => e.key === 'Escape' && setOpen(false);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', k);
+    return () => { document.body.style.overflow = prev; window.removeEventListener('keydown', k); };
+  }, [open]);
+
   const child = loadChild();
   const set = (k, v) => { const n = new URLSearchParams(sp); if (v) n.set(k, v); else n.delete(k); setSp(n, { replace: true }); };
   const colors = useMemo(() => {
@@ -31,6 +42,15 @@ export default function Shop() {
   const title = q ? `Results for “${q}”` : cat ? cat.name : age === 'baby' ? 'Baby · 0–24 months' : age === 'toddler' ? 'Toddler · 2–5 years' : 'Shop all';
   const sizes = age === 'baby' ? SIZE_ORDER.slice(0, 5) : age === 'toddler' ? SIZE_ORDER.slice(5) : SIZE_ORDER;
   const active = [age, size, color, q].filter(Boolean).length;
+  const pills = [
+    age && [age === 'baby' ? 'Baby 0–24m' : 'Toddler 2–5y', () => { const n = new URLSearchParams(sp); n.delete('age'); n.delete('size'); setSp(n, { replace: true }); }],
+    size && [sizeLabel(size), () => set('size', '')],
+    color && [color, () => set('color', '')],
+    q && ['“' + q + '”', () => set('q', '')],
+  ].filter(Boolean);
+  const COLOR_LIMIT = 10;
+  const shownColors = allColors || colors.length <= COLOR_LIMIT + 2 ? colors : colors.slice(0, COLOR_LIMIT);
+  const setAge = (v) => { const n = new URLSearchParams(sp); v ? n.set('age', v) : n.delete('age'); n.delete('size'); setSp(n, { replace: true }); };
 
   return (
     <div className="wrap page">
@@ -40,6 +60,11 @@ export default function Shop() {
           <h1 className="h1">{title}</h1>
           <p className="muted">{cat ? cat.description : 'Soft, sturdy clothes for newborns to five-year-olds.'}</p>
         </div>
+        <div className="shop-actions">
+        <button type="button" className="filter-btn" onClick={() => setOpen(true)} aria-expanded={open} aria-controls="shop-filters">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+          Filters{active > 0 && <span className="filter-count">{active}</span>}
+        </button>
         <label className="sort">
           <span className="sr-only">Sort by</span>
           <select value={sort} onChange={(e) => set('sort', e.target.value)}>
@@ -49,6 +74,7 @@ export default function Shop() {
             <option value="price-desc">Price: high to low</option>
           </select>
         </label>
+        </div>
       </header>
 
       {child && child.size ? (
@@ -70,12 +96,20 @@ export default function Shop() {
       </div>
 
       <div className="shop-layout">
-        <aside className="filters" aria-label="Filters">
+        {open && <div className="filters-scrim" onClick={() => setOpen(false)} aria-hidden="true" />}
+        <aside id="shop-filters" className={`filters ${open ? 'open' : ''}`} aria-label="Filters">
+          <div className="filters-top">
+            <strong>Filters</strong>
+            <button type="button" className="filters-x" onClick={() => setOpen(false)} aria-label="Close filters">✕</button>
+          </div>
+          <div className="filters-body">
           <div className="filter-group">
             <h3>Age</h3>
-            {[['', 'All ages'], ['baby', 'Baby (0–24m)'], ['toddler', 'Toddler (2–5y)']].map(([v, l]) => (
-              <label key={v} className="radio"><input type="radio" name="age" checked={age === v} onChange={() => { const n = new URLSearchParams(sp); v ? n.set('age', v) : n.delete('age'); n.delete('size'); setSp(n, { replace: true }); }} /> {l}</label>
-            ))}
+            <div className="age-seg" role="radiogroup" aria-label="Age">
+              {[['', 'All ages'], ['baby', 'Baby', '0–24m'], ['toddler', 'Toddler', '2–5y']].map(([v, l, sub]) => (
+                <button type="button" key={v} role="radio" aria-checked={age === v} className={age === v ? 'on' : ''} onClick={() => setAge(v)}>{l}{sub && <small>{sub}</small>}</button>
+              ))}
+            </div>
           </div>
           <div className="filter-group">
             <h3>Size in stock</h3>
@@ -86,14 +120,21 @@ export default function Shop() {
           <div className="filter-group">
             <h3>Colour</h3>
             <div className="color-chips">
-              {colors.map(([n, hex]) => (
+              {shownColors.map(([n, hex]) => (
                 <button key={n} className={`color-chip ${color === n ? 'on' : ''}`} onClick={() => set('color', color === n ? '' : n)} aria-pressed={color === n} title={n}>
                   <span className="swatch lg" style={{ background: hex }} /><span>{n}</span>
                 </button>
               ))}
             </div>
+            {colors.length > shownColors.length && <button type="button" className="txtlink small more-colors" onClick={() => setAllColors(true)}>+ {colors.length - shownColors.length} more colours</button>}
+            {allColors && colors.length > COLOR_LIMIT + 2 && <button type="button" className="txtlink small more-colors" onClick={() => setAllColors(false)}>Show fewer</button>}
           </div>
-          {active > 0 && <button className="btn btn-ghost btn-sm" onClick={() => setSp(new URLSearchParams(), { replace: true })}>Clear filters</button>}
+          {active > 0 && <button className="btn btn-ghost btn-sm filters-clear-d" onClick={() => setSp(new URLSearchParams(), { replace: true })}>Clear filters</button>}
+          </div>
+          <div className="filters-foot">
+            <button type="button" className="btn btn-ghost" disabled={!active} onClick={() => setSp(new URLSearchParams(), { replace: true })}>Clear all</button>
+            <button type="button" className="btn btn-primary" onClick={() => setOpen(false)}>{items === null ? 'Show results' : `Show ${items.length} ${items.length === 1 ? 'piece' : 'pieces'}`}</button>
+          </div>
         </aside>
 
         <section aria-live="polite" className="shop-results">
@@ -108,7 +149,11 @@ export default function Shop() {
             </div>
           ) : (
             <>
-              <p className="muted small">{items.length} {items.length === 1 ? 'piece' : 'pieces'}</p>
+              <div className="results-bar">
+                <p className="muted small">{items.length} {items.length === 1 ? 'piece' : 'pieces'}</p>
+                {pills.map(([l, rm]) => <button type="button" key={l} className="active-pill" onClick={rm} aria-label={'Remove filter ' + l}>{l} <span aria-hidden="true">✕</span></button>)}
+                {pills.length > 1 && <button type="button" className="txtlink small" onClick={() => setSp(new URLSearchParams(), { replace: true })}>Clear all</button>}
+              </div>
               <div className="pgrid">{items.map((p, i) => <ProductCard key={p.id} p={p} i={i} />)}</div>
             </>
           )}
