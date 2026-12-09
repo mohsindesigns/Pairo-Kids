@@ -245,13 +245,13 @@ export default class RackHero extends React.Component {
     }
     this.onScroll();
     this.initGL();
-    if (booted) { if (this.rPre) this.rPre.style.display = 'none'; this.intro(); }
+    if (booted) { if (this.rPre) this.rPre.style.display = 'none'; if (window.__bootHide) window.__bootHide(); this.intro(); }
     else { booted = true; this.preload(); }
   }
 
   preload() {
     const g = this.g, pre = this.rPre;
-    if (!pre) { this.intro(); return; }
+    if (!pre) { if (window.__bootHide) window.__bootHide(); this.intro(); return; }
     pre.style.animation = 'none';
     const imgs = Array.prototype.slice.call(this.rStage ? this.rStage.querySelectorAll('img.gi') : []);
     const total = Math.max(1, imgs.length);
@@ -259,12 +259,30 @@ export default class RackHero extends React.Component {
     const imgDone = () => imgs.filter((im) => im.complete && im.naturalWidth > 0).length / total;
     const done = () => (this.eng && (performance.now() - start) < 14000) ? (this.glReady ? 1 : Math.min(0.99, this.glProg * 0.85 + imgDone() * 0.15)) : imgDone();
     const letters = pre.querySelectorAll('.pl');
-    g.from(letters, { yPercent: 110, duration: 1, ease: 'back.out(2)', stagger: 0.05 });
+    // index.html already shows this loader from the first paint: continue its counter and swap it out invisibly
+    const boot = document.getElementById('boot');
+    const fontReady = window.__fontReady || Promise.resolve();
+    // letters appear only in the real font (Fredoka), never in a fallback that swaps a moment later
+    const lettersIn = () => {
+      pre.classList.remove('pre-wait');
+      g.from(letters, { yPercent: 110, duration: 1, ease: 'back.out(2)', stagger: 0.05 });
+    };
+    if (boot) {
+      const bn = boot.querySelector('.pc');
+      prog.v = (parseInt(bn ? bn.textContent : '0', 10) || 0) / 100;
+      if (this.rPreN) this.rPreN.textContent = String(Math.round(prog.v * 100)).padStart(3, '0');
+      const shown = boot.classList.contains('f');
+      boot.remove();
+      if (!shown) { pre.classList.add('pre-wait'); fontReady.then(() => { if (!this.dead) lettersIn(); }); }
+    } else {
+      pre.classList.add('pre-wait');
+      fontReady.then(() => { if (!this.dead) lettersIn(); });
+    }
     const start = performance.now();
     const tick = () => {
       if (this.dead) return;
       const target = Math.min(done(), (performance.now() - start) / 1300);
-      prog.v += (target - prog.v) * 0.18;
+      prog.v += Math.max(0, target - prog.v) * 0.18; // never count backwards
       if (this.rPreN) this.rPreN.textContent = String(Math.round(prog.v * 100)).padStart(3, '0');
       if (prog.v > 0.995 || performance.now() - start > (this.eng ? 16000 : 6000)) {
         if (this.rPreN) this.rPreN.textContent = '100';

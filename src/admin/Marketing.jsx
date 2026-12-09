@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, money, fmtDate } from '../lib/api.js';
-import { Page, useLoad, Modal, Empty, toCents, fromCents, Tabs } from './ui.jsx';
+import { Page, useLoad, Modal, Empty, toCents, fromCents, Tabs, useNewParam } from './ui.jsx';
 
 const isLive = (p) => { const t = new Date().toISOString(); return p.active && (!p.starts_at || p.starts_at <= t) && (!p.ends_at || p.ends_at >= t); };
 
@@ -20,6 +20,7 @@ export function Promotions() {
 function Coupons() {
   const [rows, reload] = useLoad('/admin/coupons');
   const [edit, setEdit] = useState(null);
+  useNewParam(() => setEdit({ code: '', type: 'percent', value: 10, min_subtotal: '', usage_limit: '', expires_at: '', active: true, once_per_customer: false, description: '' }));
   return (
     <>
       <div className="row-between" style={{ marginBottom: 12 }}><p className="muted" style={{ margin: 0 }}>Share codes in emails, on social or on packing slips.</p>

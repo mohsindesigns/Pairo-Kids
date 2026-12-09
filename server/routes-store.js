@@ -2,7 +2,8 @@ import express from 'express';
 import { all, get, run, now, getSettings } from './db.js';
 import { hashPassword, checkPassword, startSession, endSession, sessionUser } from './auth.js';
 import { getHome, seoSettings, metaFor } from './content.js';
-import { trigger, sendTemplate, cancelJobs } from './email.js';
+import { trigger, sendTemplate, cancelJobs, sendRaw, customHtml } from './email.js';
+import { blogPublic } from './blog.js';
 import { HttpError, listProducts, findProduct, quote, createOrder, orderOut, createCheckoutSession, syncStripe, stripeEnabled, cancelOrder, addEvent } from './shop.js';
 
 const r = express.Router();
@@ -13,6 +14,13 @@ r.get('/settings', (req, res) => {
   const s = getSettings();
   res.json({ store_name: s.store_name, brand_word: s.brand_word, currency: s.currency, tax_rate: parseFloat(s.tax_rate) || 0,
     announcement: s.announcement, support_email: s.support_email, return_policy: s.return_policy, stripe: stripeEnabled() });
+});
+
+// Public, read-only list of active delivery options for the Shipping & returns page (same rates checkout uses)
+r.get('/shipping/rates', (req, res) => {
+  res.json(all(`SELECT z.name AS zone, z.countries, r.name, r.price, r.free_over, r.min_days, r.max_days
+    FROM shipping_rates r JOIN shipping_zones z ON z.id = r.zone_id WHERE r.active = 1 ORDER BY z.id, r.price`)
+    .map((x) => ({ ...x, countries: (() => { try { return JSON.parse(x.countries); } catch { return []; } })() })));
 });
 
 r.get('/content', (req, res) => {
@@ -114,6 +122,36 @@ r.post('/track', (req, res) => {
   const o = get('SELECT * FROM orders WHERE number = ? AND email = ? COLLATE NOCASE', Number(String(number || '').replace(/\D/g, '')), String(email || '').trim());
   if (!o) return res.status(404).json({ error: 'We could not find an order with those details.' });
   res.json({ ...orderOut(o), token: o.token });
+});
+
+r.use('/blog', blogPublic);
+
+// ---------- Contact us form ----------
+const contactHits = new Map(); // ip -> recent timestamps (simple flood guard: 5 messages per 10 minutes)
+const TOPICS = ['Order question', 'Sizing help', 'Returns & refunds', 'Product question', 'Something else'];
+r.post('/contact', (req, res) => {
+  const b = req.body || {};
+  if (b.website) return res.json({ ok: true }); // honeypot field: bots fill it, people never see it
+  const name = String(b.name || '').trim().slice(0, 100);
+  const email = String(b.email || '').trim().toLowerCase().slice(0, 200);
+  const topic = TOPICS.includes(b.topic) ? b.topic : 'Something else';
+  const orderNo = String(b.order || '').replace(/[^\w-]/g, '').slice(0, 30);
+  const message = String(b.message || '').trim().slice(0, 4000);
+  if (!name) return res.status(400).json({ error: 'Please tell us your name.' });
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please enter a valid email so we can reply.' });
+  if (message.length < 10) return res.status(400).json({ error: 'Please write a little more so we can help.' });
+  const ip = req.ip || '', t = Date.now();
+  const hits = (contactHits.get(ip) || []).filter((x) => t - x < 10 * 60 * 1000);
+  if (hits.length >= 5) return res.status(429).json({ error: 'You’ve sent a few messages already — please wait a little before sending another.' });
+  hits.push(t); contactHits.set(ip, hits);
+  run('INSERT INTO contact_messages (name, email, topic, order_number, message, created_at) VALUES (?, ?, ?, ?, ?, ?)', name, email, topic, orderNo, message, now());
+  const to = getSettings().support_email;
+  if (to) {
+    const esc = (x) => x.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+    const body = `**From:** ${esc(name)} (${esc(email)})\n\n**Topic:** ${topic}${orderNo ? `\n\n**Order:** #${esc(orderNo)}` : ''}\n\n${esc(message)}`;
+    sendRaw({ to, subject: `Contact form: ${topic} — ${name}`, html: customHtml('New message from the website', body), template: 'contact_form' }).catch(() => {});
+  }
+  res.json({ ok: true });
 });
 
 r.post('/newsletter', (req, res) => {

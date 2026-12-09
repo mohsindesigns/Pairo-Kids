@@ -166,6 +166,13 @@ db.exec(`CREATE TABLE IF NOT EXISTS product_models (
 addColumn('product_models', 'job_auth', "TEXT DEFAULT 'key'"); // identity that made the job at the 3D service: key (Tripo) | token
 
 db.exec(`
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL, email TEXT NOT NULL, topic TEXT DEFAULT '', order_number TEXT DEFAULT '',
+  message TEXT NOT NULL, status TEXT DEFAULT 'new', created_at TEXT
+);`);
+
+db.exec(`
 CREATE TABLE IF NOT EXISTS pages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   slug TEXT UNIQUE NOT NULL, title TEXT NOT NULL, body TEXT DEFAULT '',

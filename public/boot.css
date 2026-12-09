@@ -1,0 +1,19 @@
+/* Boot loader: identical to the 3D rack's preloader, but painted with the first HTML so the page never shows before it.
+   RackHero takes it over (same spot, same counter); other pages fade it out once the app has rendered. */
+#boot{position:fixed;inset:0;z-index:10000;background:#FF7B5C;color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;transition:opacity .45s ease}
+#boot.out{opacity:0;pointer-events:none}
+#boot .bl{display:flex;overflow:hidden;padding:.06em 0;visibility:hidden}
+/* letters wait for the Fredoka font (class .f), so they never swap fonts mid-animation */
+#boot .pt,#boot .pc{opacity:0;transition:opacity .3s}
+#boot.f .bl{visibility:visible}
+#boot.f .pt,#boot.f .pc{opacity:1}
+#boot .bl span{display:inline-block;font-family:'Fredoka',ui-rounded,'Nunito',system-ui,sans-serif;font-size:clamp(64px,15vw,240px);font-weight:700;line-height:.85;letter-spacing:-.01em;transform:translateY(110%)}
+#boot.f .bl span{animation:bootUp 1s cubic-bezier(.34,1.56,.64,1) forwards}
+#boot .bl span:nth-child(2){animation-delay:.05s}#boot .bl span:nth-child(3){animation-delay:.1s}#boot .bl span:nth-child(4){animation-delay:.15s}#boot .bl span:nth-child(5){animation-delay:.2s}
+#boot .pc{position:absolute;right:28px;bottom:24px;font-family:'Fredoka',ui-rounded,system-ui,sans-serif;font-size:20px;font-weight:600}
+#boot .pt{position:absolute;left:28px;bottom:28px;color:rgba(255,255,255,.8);font:800 12px/1 'Nunito',system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+@keyframes bootUp{to{transform:translateY(0)}}
+@media (prefers-reduced-motion:reduce){#boot .bl span,#boot.f .bl span{animation:none;transform:none}}
+
+/* phones: keep the loader tagline clear of the counter */
+@media (max-width:760px){#boot .pt{left:20px;bottom:22px;max-width:60%;font-size:10px;line-height:1.5}#boot .pc{right:20px;bottom:20px}}

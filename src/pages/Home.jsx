@@ -7,7 +7,8 @@ import { IconArrow, IconLeaf, IconReturn, IconTruck, IconHeart } from '../compon
 import ProductRail from '../components/ProductRail.jsx';
 import { HomeBanner, SeasonalCollections, MixMatch, StoryCta } from '../components/HomeSections.jsx';
 
-const RackHero = lazy(() => import('../components/RackHero.jsx'));
+const loadRack = () => import('../components/RackHero.jsx');
+const RackHero = lazy(loadRack);
 const ICONS = [IconLeaf, IconHeart, IconTruck, IconReturn];
 const CARD_THEMES = ['sky', 'rose', 'sun', 'mint', 'lilac'];
 const CAROUSEL_CATS = ['boys-clothing', 'girls-clothing'];
@@ -39,6 +40,8 @@ export default function Home() {
   const [all, setAll] = useState([]);
 
   useEffect(() => {
+    window.__appUp = true; // the boot loader now waits for the rack's own preloader to take over
+    loadRack().catch(() => window.__bootHide && window.__bootHide()); // start downloading the 3D rack right away, alongside the API calls
     api('/rack').then(setRack).catch(() => setRack([]));
     api('/products?featured=1').then(setFeatured).catch(() => {});
     api('/products').then(setAll).catch(() => {});

@@ -8,3 +8,6 @@ server/data
 
 # original design/product source images (copies live in public/assets)
 assets-source
+
+# reference screenshots of another store admin (not part of the site)
+Pairo-admin-screenshots

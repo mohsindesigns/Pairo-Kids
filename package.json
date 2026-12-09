@@ -13,7 +13,8 @@
     "build": "vite build",
     "start": "node server/index.js",
     "preview": "vite build && node server/index.js",
-    "import:catalog": "node server/import-catalog.js"
+    "import:catalog": "node server/import-catalog.js",
+    "admin:reset": "node server/reset-admin.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.7.0",

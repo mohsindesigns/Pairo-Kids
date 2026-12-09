@@ -12,6 +12,7 @@ export async function api(path, opts = {}) {
 
 let _cur = 'usd';
 export const setCurrency = (c) => { _cur = c || 'usd'; };
+export const getCurrency = () => _cur;
 export function money(cents, currency) {
   try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: (currency || _cur).toUpperCase() }).format((cents || 0) / 100); }
   catch { return ((cents || 0) / 100).toFixed(2); }

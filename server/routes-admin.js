@@ -6,7 +6,9 @@ import { all, get, run, tx, now, getSettings, setSetting, DATA_DIR } from './db.
 import { checkPassword, hashPassword, startSession, endSession, sessionUser, requireAdmin } from './auth.js';
 import { HttpError, listProducts, findProduct, orderOut, addEvent, cancelOrder, releaseStock, markPaid, stripe, stripeEnabled, syncStripe } from './shop.js';
 import { slugify } from './seed.js';
-import { trigger, schedule, cancelJobs } from './email.js';
+import { blogAdmin } from './blog.js';
+import { dashboardReport, attention } from './dashboard-report.js';
+import { trigger, schedule, cancelJobs, sendRaw, customHtml, emailConfig } from './email.js';
 
 export const UPLOAD_DIR = path.join(DATA_DIR, 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
@@ -27,6 +29,47 @@ r.post('/login', (req, res) => {
 r.post('/logout', (req, res) => { endSession(req, res, 'admin'); res.json({ ok: true }); });
 r.get('/me', (req, res) => res.json(sessionUser(req, 'admin')));
 
+// ---------- forgotten password ----------
+// A one-hour reset link is emailed to the admin. Only a hash of the token is stored. The answer is the same
+// whether or not the email exists, so nobody can use this form to find out which emails have accounts.
+run(`CREATE TABLE IF NOT EXISTS admin_resets (token_hash TEXT PRIMARY KEY, admin_id INTEGER NOT NULL, expires_at TEXT NOT NULL)`);
+const sha = (t) => crypto.createHash('sha256').update(String(t)).digest('hex');
+const resetHits = new Map(); // ip -> timestamps (max 5 requests per 15 minutes)
+r.post('/forgot', (req, res) => {
+  const ip = req.ip || '', t = Date.now();
+  const hits = (resetHits.get(ip) || []).filter((x) => t - x < 15 * 60 * 1000);
+  if (hits.length >= 5) return res.status(429).json({ error: 'Too many requests — please wait a few minutes and try again.' });
+  hits.push(t); resetHits.set(ip, hits);
+  const email = String((req.body || {}).email || '').trim().toLowerCase();
+  const a = email && get('SELECT id, email FROM admins WHERE email = ?', email);
+  const ready = emailConfig().ready;
+  if (a && ready) {
+    run('DELETE FROM admin_resets WHERE admin_id = ? OR expires_at < ?', a.id, new Date().toISOString());
+    const token = crypto.randomBytes(32).toString('hex');
+    run('INSERT INTO admin_resets (token_hash, admin_id, expires_at) VALUES (?, ?, ?)', sha(token), a.id, new Date(t + 3600e3).toISOString());
+    const base = process.env.PUBLIC_URL || (req.headers.origin && /^https?:\/\/[\w.:-]+$/.test(req.headers.origin) ? req.headers.origin : `${req.protocol}://${req.get('host')}`);
+    const link = `${base}/admin/reset?token=${token}`;
+    const body = `Someone asked to reset the password for your Pairo Kids back office.\n\n[Choose a new password](${link})\n\nThis link works for 1 hour. If you didn’t ask for this, you can ignore this email — your password won’t change.`;
+    sendRaw({ to: a.email, subject: 'Reset your back-office password', html: customHtml('Reset your password', body), template: 'admin_reset' }).catch(() => {});
+  }
+  res.json({ ok: true, emailReady: ready });
+});
+r.get('/reset/:token', (req, res) => {
+  const row = get('SELECT r.expires_at, a.email FROM admin_resets r JOIN admins a ON a.id = r.admin_id WHERE r.token_hash = ?', sha(req.params.token));
+  if (!row || row.expires_at < new Date().toISOString()) return res.status(400).json({ error: 'This reset link has expired or was already used. Please ask for a new one.' });
+  res.json({ email: row.email });
+});
+r.post('/reset', (req, res) => {
+  const { token, password } = req.body || {};
+  const row = token && get('SELECT * FROM admin_resets WHERE token_hash = ?', sha(token));
+  if (!row || row.expires_at < new Date().toISOString()) return res.status(400).json({ error: 'This reset link has expired or was already used. Please ask for a new one.' });
+  if (String(password || '').length < 10) return res.status(400).json({ error: 'Please use at least 10 characters.' });
+  run('UPDATE admins SET password_hash = ? WHERE id = ?', hashPassword(password), row.admin_id);
+  run('DELETE FROM admin_resets WHERE admin_id = ?', row.admin_id);
+  run(`DELETE FROM sessions WHERE kind = 'admin' AND user_id = ?`, row.admin_id); // sign out everywhere
+  res.json({ ok: true });
+});
+
 r.use(requireAdmin);
 
 r.post('/password', (req, res) => {
@@ -39,6 +82,8 @@ r.post('/password', (req, res) => {
 });
 
 // ---------- dashboard ----------
+r.get('/dashboard/report', (req, res) => res.json(dashboardReport(req.query)));
+r.get('/attention', (req, res) => res.json(attention()));
 r.get('/dashboard', (req, res) => {
   const since30 = new Date(Date.now() - 30 * 864e5).toISOString();
   const paid = `payment_status = 'paid' AND status NOT IN ('cancelled','refunded')`;
@@ -62,9 +107,36 @@ r.get('/dashboard', (req, res) => {
     recent: all('SELECT * FROM orders ORDER BY id DESC LIMIT 8').map((o) => ({ number: o.number, name: o.name, total: o.total, status: o.status, payment_status: o.payment_status, created_at: o.created_at })),
     topProducts: all(`SELECT i.name, SUM(i.qty) AS qty, SUM(i.qty * i.price) AS revenue FROM order_items i JOIN orders o ON o.id = i.order_id
       WHERE o.${paid.replace(/ AND status/, ' AND o.status')} GROUP BY i.name ORDER BY qty DESC LIMIT 5`),
-    stripe: stripeEnabled()
+    stripe: stripeEnabled(),
+    ...dashExtra(paid, low)
   });
 });
+
+// Extra dashboard numbers: today / this week (vs last week), stock alerts, messages, subscribers, blog
+function dashExtra(paid, low) {
+  const startOfDay = new Date(); startOfDay.setHours(0, 0, 0, 0);
+  const week = new Date(Date.now() - 7 * 864e5).toISOString(), prevWeek = new Date(Date.now() - 14 * 864e5).toISOString();
+  const sum = (from, to) => get(`SELECT COALESCE(SUM(total),0) AS revenue, COUNT(*) AS orders FROM orders WHERE ${paid} AND created_at >= ? AND created_at < ?`, from, to);
+  const nowIso = new Date(Date.now() + 1000).toISOString();
+  const safe = (fn, d) => { try { return fn(); } catch { return d; } }; // tables that may not exist on very old databases
+  return {
+    today: sum(startOfDay.toISOString(), nowIso),
+    week: sum(week, nowIso),
+    lastWeek: sum(prevWeek, week),
+    newOrdersToday: get('SELECT COUNT(*) AS v FROM orders WHERE created_at >= ?', startOfDay.toISOString()).v,
+    outOfStock: all(`SELECT v.id, v.size, v.color, p.name, p.id AS product_id FROM variants v JOIN products p ON p.id = v.product_id
+      WHERE p.status = 'active' AND v.stock <= 0 ORDER BY p.name LIMIT 12`),
+    outOfStockCount: get(`SELECT COUNT(*) AS v FROM variants v JOIN products p ON p.id = v.product_id WHERE p.status = 'active' AND v.stock <= 0`).v,
+    lowStockCount: get(`SELECT COUNT(*) AS v FROM variants v JOIN products p ON p.id = v.product_id WHERE p.status = 'active' AND v.stock > 0 AND v.stock <= ?`, low).v,
+    activeProducts: get(`SELECT COUNT(*) AS v FROM products WHERE status = 'active'`).v,
+    newMessages: safe(() => get(`SELECT COUNT(*) AS v FROM contact_messages WHERE status = 'new'`).v, 0),
+    recentMessages: safe(() => all('SELECT id, name, topic, message, status, created_at FROM contact_messages ORDER BY id DESC LIMIT 4'), []),
+    subscribers: get('SELECT COUNT(*) AS v FROM subscribers').v,
+    subscribersWeek: get('SELECT COUNT(*) AS v FROM subscribers WHERE created_at >= ?', week).v,
+    blogPosts: safe(() => get(`SELECT COUNT(*) AS v FROM blog_posts WHERE status = 'published'`).v, 0),
+    lowStockLimit: low
+  };
+}
 
 // ---------- orders ----------
 r.get('/orders', (req, res) => {
@@ -73,12 +145,14 @@ r.get('/orders', (req, res) => {
   const where = [], args = [];
   if (status === 'to_fulfil') where.push(`status IN ('paid','processing')`);
   else if (status) { where.push('status = ?'); args.push(status); }
+  if (req.query.pay) { where.push('payment_method = ?'); args.push(req.query.pay); }
   if (q) { where.push('(CAST(number AS TEXT) LIKE ? OR name LIKE ? OR email LIKE ? OR tracking_number LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`); }
   const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
   const total = get(`SELECT COUNT(*) AS n FROM orders ${w}`, ...args).n;
   const rows = all(`SELECT o.*, (SELECT SUM(qty) FROM order_items WHERE order_id = o.id) AS item_count FROM orders o ${w} ORDER BY id DESC LIMIT ? OFFSET ?`, ...args, per, (page - 1) * per);
   const counts = Object.fromEntries(all('SELECT status, COUNT(*) AS n FROM orders GROUP BY status').map((x) => [x.status, x.n]));
-  res.json({ total, page, per, counts, orders: rows.map((o) => ({ number: o.number, name: o.name, email: o.email, total: o.total, currency: o.currency, status: o.status,
+  const methods = all("SELECT DISTINCT payment_method AS m FROM orders WHERE payment_method IS NOT NULL AND payment_method != ''").map((x) => x.m);
+  res.json({ total, page, per, counts, methods, orders: rows.map((o) => ({ number: o.number, payment_method: o.payment_method, city: JSON.parse(o.address || '{}').city, name: o.name, email: o.email, total: o.total, currency: o.currency, status: o.status,
     payment_status: o.payment_status, shipping_method: o.shipping_method, country: JSON.parse(o.address || '{}').country, item_count: o.item_count, tracking_number: o.tracking_number, created_at: o.created_at })) });
 });
 
@@ -279,6 +353,16 @@ r.get('/subscribers', (req, res) => {
   }
   res.json(rows);
 });
+r.use('/blog', blogAdmin);
+
+// ---------- contact form messages ----------
+r.get('/messages', (req, res) => res.json(all('SELECT * FROM contact_messages ORDER BY id DESC LIMIT 500')));
+r.put('/messages/:id', (req, res) => {
+  const status = (req.body || {}).status === 'replied' ? 'replied' : 'new';
+  run('UPDATE contact_messages SET status = ? WHERE id = ?', status, Number(req.params.id));
+  res.json({ ok: true });
+});
+r.delete('/messages/:id', (req, res) => { run('DELETE FROM contact_messages WHERE id = ?', Number(req.params.id)); res.json({ ok: true }); });
 r.delete('/subscribers/:email', (req, res) => { run('DELETE FROM subscribers WHERE email = ?', req.params.email); res.json({ ok: true }); });
 
 export default r;

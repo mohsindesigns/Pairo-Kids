@@ -49,6 +49,11 @@ export function mdToHtml(md) {
   return String(md || '').split(/\n{2,}/).map((b) => {
     const t = b.trim();
     if (!t) return '';
+    // image on its own line: ![caption](/path.png) — only site paths or https images
+    const im = t.match(/^!\[([^\]]*)\]\(((?:https:\/\/|\/)[^)\s]+)\)$/);
+    if (im) return `<figure class="md-fig"><img src="${esc(im[2])}" alt="${esc(im[1])}" loading="lazy">${im[1] ? `<figcaption>${esc(im[1])}</figcaption>` : ''}</figure>`;
+    // quote: every line starts with "> "
+    if (t.split('\n').every((l) => /^>\s?/.test(l))) return `<blockquote class="md-quote"><p>${inline(t.split('\n').map((l) => l.replace(/^>\s?/, '')).join(' '))}</p></blockquote>`;
     if (/^###\s/.test(t)) return `<h3 class="h3">${inline(t.slice(4))}</h3>`;
     if (/^##\s/.test(t)) return `<h2 class="h2">${inline(t.slice(3))}</h2>`;
     if (t.split('\n').every((l) => /^[-*]\s/.test(l))) return `<ul>${t.split('\n').map((l) => `<li>${inline(l.slice(2))}</li>`).join('')}</ul>`;

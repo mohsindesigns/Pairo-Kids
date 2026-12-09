@@ -10,8 +10,25 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&amp;family=Nunito:wght@400;600;700;800&amp;display=swap">
+<!-- boot loader styles: painted with the first HTML so the page never shows before the loader -->
+<link rel="stylesheet" href="/boot.css">
 </head>
 <body>
+<div id="boot" aria-hidden="true"><div class="bl"><span>P</span><span>A</span><span>I</span><span>R</span><span>O</span></div><span class="pt">Little clothes · Newborn to 5 years</span><span class="pc">000</span></div>
+<script>
+// creep the counter while the app downloads; never let the loader stay forever
+(function(){var b=document.getElementById('boot'),n=b.querySelector('.pc'),v=0,t0=Date.now();
+var id=setInterval(function(){if(!b.isConnected)return clearInterval(id);var e=(Date.now()-t0)/1000;v=Math.round(e<4?70*(1-Math.exp(-e/1.3)):Math.min(90,68+(e-4)*1.5));n.textContent=String(v).padStart(3,'0');},50);
+// Fredoka ready: wait until Google's @font-face rules exist, then until the bold face has really loaded (max 3s)
+window.__fontReady=new Promise(function(res){var d=document.fonts;if(!d||!d.load)return res();
+(function tryLoad(){var has=false;d.forEach(function(x){if(x.family.replace(/["']/g,'')==='Fredoka')has=true});
+if(has)d.load("700 100px 'Fredoka'").then(res,res);else if(Date.now()-t0<3000)setTimeout(tryLoad,40);else res();})();
+setTimeout(res,3000);});
+window.__fontReady.then(function(){b.classList.add('f')});
+window.__bootHide=function(){if(!b.isConnected)return;clearInterval(id);b.classList.add('out');setTimeout(function(){b.remove()},500)};
+setTimeout(function(){if(!window.__appUp)window.__bootHide()},30000);
+if(location.pathname.indexOf('/admin')===0)b.remove();})();
+</script>
 <div id="root"></div>
 <script type="module" src="/src/main.jsx"></script>
 </body>

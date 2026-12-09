@@ -14,6 +14,8 @@ import Account from './pages/Account.jsx';
 import Info from './pages/Info.jsx';
 import NotFound from './pages/NotFound.jsx';
 import CmsPage from './pages/CmsPage.jsx';
+import Blog from './pages/Blog.jsx';
+import BlogPost from './pages/BlogPost.jsx';
 import { Navigate, useParams } from 'react-router-dom';
 
 const HelpRedirect = () => <Navigate to={'/pages/' + useParams().page} replace />;
@@ -46,6 +48,8 @@ export default function App() {
           <Route path="help/size-guide" element={<Info />} />
           <Route path="help/:page" element={<HelpRedirect />} />
           <Route path="pages/:slug" element={<CmsPage />} />
+          <Route path="blog" element={<Blog />} />
+          <Route path="blog/:slug" element={<BlogPost />} />
           <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>

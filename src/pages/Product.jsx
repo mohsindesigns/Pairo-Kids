@@ -7,6 +7,7 @@ import { api, money, sizeLabel } from '../lib/api.js';
 import ProductCard from '../components/ProductCard.jsx';
 import { IconTruck, IconReturn, IconLock, IconMinus, IconPlus } from '../components/Icons.jsx';
 import NotFound from './NotFound.jsx';
+import { ZoomMain } from '../components/ImageZoom.jsx';
 
 export default function Product() {
   const { slug } = useParams();
@@ -63,10 +64,9 @@ export default function Product() {
       <nav className="crumbs" aria-label="Breadcrumb"><Link to="/">Home</Link><span>/</span><Link to="/shop">Shop</Link>{p.category && <><span>/</span><Link to={'/shop/' + p.category_slug}>{p.category}</Link></>}</nav>
       <div className="pdp">
         <div className="gallery">
-          <div className="gallery-main tint-peach">
-            {images[img] && <img src={images[img]} alt={`${p.name}${color ? ' in ' + color : ''}`} />}
+          <ZoomMain images={images} index={img} onIndex={setImg} alt={`${p.name}${color ? ' in ' + color : ''}`}>
             {p.badge && <span className="badge">{p.badge}</span>}
-          </div>
+          </ZoomMain>
           {images.length > 1 && (
             <div className="thumbs">
               {images.map((src, i) => <button key={src} className={`thumb ${i === img ? 'on' : ''}`} onClick={() => setImg(i)} aria-label={`Image ${i + 1}`}><img src={src} alt="" /></button>)}
@@ -138,7 +138,7 @@ export default function Product() {
           {p.details && (
             <details className="acc" open>
               <summary>Details & care</summary>
-              <ul>{p.details.split('\n').filter(Boolean).map((d, i) => <li key={i}>{d}</li>)}</ul>
+              <ul>{p.details.split('\n').filter(Boolean).map((d, i) => <li key={i}>{d.replace(/^\s*[•·\-*]\s*/, '')}</li>)}</ul>
             </details>
           )}
           <details className="acc">

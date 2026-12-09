@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, fmtDate } from '../lib/api.js';
 import { mdToHtml } from '../lib/seo.js';
-import { Page, useLoad, Empty, Modal, AiButton, Counter, Tabs } from './ui.jsx';
+import { Page, useLoad, Empty, Modal, AiButton, Counter, Tabs, useNewParam, ListToolbar, Pagination } from './ui.jsx';
 
 // ---------------- homepage ----------------
 const GROUPS = [
@@ -57,6 +57,7 @@ export function HomeContent() {
 export function Pages() {
   const [rows, reload] = useLoad('/admin/pages');
   const [edit, setEdit] = useState(null);
+  useNewParam(() => setEdit({ title: '', slug: '', body: '', seo_title: '', seo_description: '', status: 'published', show_in_footer: true, sort: 10 }));
   return (
     <Page title="Pages" sub="About, policies, contact and any other page. Pages marked “in footer” are linked at the bottom of every page."
       actions={<button type="button" className="btn btn-primary btn-sm" onClick={() => setEdit({ title: '', slug: '', body: '', seo_title: '', seo_description: '', status: 'published', show_in_footer: true, sort: 10 })}>+ New page</button>}>
@@ -129,12 +130,23 @@ export function Seo() {
   const [f, setF] = useState(null);
   const [msg, setMsg] = useState('');
   const [filter, setFilter] = useState('issues');
+  const [page, setPage] = useState(1);
+  const [q, setQ] = useState('');
+  const [kind, setKind] = useState('');
+  useEffect(() => { setPage(1); }, [filter, q, kind]);
   useEffect(() => { if (d) setF(d.settings); }, [d]);
   if (!d || !f) return <Page title="SEO"><p className="muted">Loading…</p></Page>;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? (e.target.checked ? '1' : '0') : e.target.value });
   const save = async (e) => { e.preventDefault(); await api('/admin/seo', { method: 'PUT', body: f }); setMsg('Saved ✓'); reload(); };
   const issues = d.audit.filter((a) => a.issues.length).length;
-  const rows = filter === 'issues' ? d.audit.filter((a) => a.issues.length) : d.audit;
+  const SEO_PER = 15;
+  const kinds = [...new Set(d.audit.map((a) => a.kind))];
+  const rows = (filter === 'issues' ? d.audit.filter((a) => a.issues.length) : d.audit)
+    .filter((a) => (!kind || a.kind === kind) && (!q || (a.name + ' ' + a.url + ' ' + a.title).toLowerCase().includes(q.toLowerCase())));
+  const pages = Math.max(1, Math.ceil(rows.length / SEO_PER));
+  const pg = Math.min(page, pages);
+  const shown = rows.slice((pg - 1) * SEO_PER, pg * SEO_PER);
+  const pager = (cls) => <div className={cls}><Pagination total={rows.length} page={pg} pages={pages} onPage={setPage} noun="pages" /></div>;
   return (
     <Page title="SEO" sub="How the shop appears on Google and when links are shared. Product pages also get Google “Product” data (price, stock) automatically.">
       <div className="kpis" style={{ marginBottom: 16 }}>
@@ -171,10 +183,13 @@ export function Seo() {
       </form>
 
       <section className="card" style={{ marginTop: 16 }}>
-        <div className="row-between"><h2 className="h3">Page-by-page check</h2><Tabs tabs={[['issues', 'Needs attention'], ['all', 'Everything']]} value={filter} onChange={setFilter} /></div>
-        {rows.length === 0 ? <Empty>Every page has a custom title and description. 🎉</Empty> : (
-          <table className="tbl"><tbody>{rows.map((a) => <SeoRow key={a.kind + a.id} a={a} reload={reload} />)}</tbody></table>
+        <div className="row-between"><h2 className="h3">Page-by-page check</h2><Tabs tabs={[['issues', 'Needs attention', issues], ['all', 'Everything', d.audit.length]]} value={filter} onChange={setFilter} /></div>
+        <ListToolbar filters={kinds.length > 1 && <select aria-label="Type" value={kind} onChange={(e) => setKind(e.target.value)}><option value="">All types</option>{kinds.map((k) => <option key={k} value={k}>{k}</option>)}</select>} search={q} onSearch={setQ} searchLabel="Search" placeholder="Search name or URL…" />
+        {rows.length > 0 && pager('')}
+        {rows.length === 0 ? <Empty>{q || kind ? 'Nothing matches this search.' : 'Every page has a custom title and description. 🎉'}</Empty> : (
+          <table className="tbl"><tbody>{shown.map((a) => <SeoRow key={a.kind + a.id} a={a} reload={reload} />)}</tbody></table>
         )}
+        {rows.length > SEO_PER && pager('wp-bottom')}
       </section>
     </Page>
   );

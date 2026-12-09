@@ -1,57 +1,103 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { api, money, SIZE_ORDER } from '../lib/api.js';
-import { Page, useLoad, Empty, toCents, fromCents, Tabs, AiButton, Counter, downloadCsv } from './ui.jsx';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { api, money, fmtDate, SIZE_ORDER } from '../lib/api.js';
+import { Page, useLoad, Empty, toCents, fromCents, Tabs, AiButton, Counter, downloadCsv, ListToolbar, Pagination, RowActions, CheckAll } from './ui.jsx';
 
-// ---------------- products ----------------
+/// ---------------- products ----------------
+const PER = 20;
+const P_STATUS = { active: ['Published', 'delivered'], draft: ['Draft', 'pending'], archived: ['Archived', 'cancelled'] };
+const stockOf = (p) => (p.stock <= 0 ? ['out', 'Out of stock'] : p.stock <= 5 ? ['low', `Low stock (${p.stock})`] : ['in', `In stock (${p.stock})`]);
+
 export function Products() {
-  const [q, setQ] = useState('');
-  const [status, setStatus] = useState('');
+  const [sp, setSp] = useSearchParams();
+  const q = sp.get('q') || '', status = sp.get('status') || '', cat = sp.get('cat') || '', stock = sp.get('stock') || '', page = Number(sp.get('page') || 1);
   const [sel, setSel] = useState([]);
+  const [msg, setMsg] = useState(null);
   const [list, reload] = useLoad('/admin/products');
   const [cats] = useLoad('/admin/categories');
   const nav = useNavigate();
-  const rows = useMemo(() => (list || []).filter((p) => (!status || p.status === status) && (!q || (p.name + p.category + p.tags).toLowerCase().includes(q.toLowerCase()))), [list, q, status]);
-  const bulk = async (action, extra = {}) => { await api('/admin/products/bulk', { body: { ids: sel, action, ...extra } }); setSel([]); reload(); };
-  const dup = async (id) => { const r = await api(`/admin/products/${id}/duplicate`, { body: {} }); nav('/admin/products/' + r.id); };
+  const set = (k, v) => { const n = new URLSearchParams(sp); v ? n.set(k, v) : n.delete(k); if (k !== 'page') n.delete('page'); setSp(n); setSel([]); };
+  const rows = useMemo(() => (list || []).filter((p) => (!status || p.status === status)
+    && (!cat || String(p.category_id) === cat)
+    && (!stock || stockOf(p)[0] === stock)
+    && (!q || (p.name + ' ' + (p.category || '') + ' ' + (p.tags || '') + ' ' + p.variants.map((v) => v.sku).join(' ')).toLowerCase().includes(q.toLowerCase())))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')) || b.id - a.id), [list, q, status, cat, stock]);
+  const pages = Math.max(1, Math.ceil(rows.length / PER));
+  const shown = rows.slice((page - 1) * PER, page * PER);
   const counts = (s) => (list || []).filter((p) => !s || p.status === s).length;
+  const act = async (action, ids, extra = {}) => {
+    try {
+      await api('/admin/products/bulk', { body: { ids, action, ...extra } });
+      const what = { active: 'published', draft: 'moved to drafts', archive: 'archived', feature: 'featured', unfeature: 'unfeatured', category: 'moved' }[action];
+      setMsg({ ok: true, t: `${ids.length} product${ids.length === 1 ? '' : 's'} ${what}.` });
+    } catch (e) { setMsg({ ok: false, t: e.message }); }
+    setSel([]); reload();
+  };
+  const bulk = (a) => {
+    if (a.startsWith('cat:')) return act('category', sel, { category_id: Number(a.slice(4)) });
+    if (a === 'archive' && !confirm(`Archive ${sel.length} product(s)? They disappear from the shop but stay restorable.`)) return;
+    act(a, sel);
+  };
+  const dup = async (id) => { const r = await api(`/admin/products/${id}/duplicate`, { body: {} }); nav('/admin/products/' + r.id); };
+  const pager = (cls) => <div className={cls}><Pagination total={rows.length} page={page} pages={pages} onPage={(n) => set('page', String(n))} /></div>;
+  const BULK = [['active', 'Publish'], ['draft', 'Move to draft'], ['feature', 'Mark as featured'], ['unfeature', 'Remove featured'], ...(cats || []).map((c) => ['cat:' + c.id, 'Move to: ' + c.name]), ['archive', 'Archive']];
   return (
-    <Page title="Products" sub="Everything you sell. Arrange the homepage 3D rack in Catalogue → 3D rack."
-      actions={<><button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadCsv('/products.csv')}>Export CSV</button><Link to="/admin/products/new" className="btn btn-primary btn-sm">+ New product</Link></>}>
-      <Tabs tabs={[['', 'All', counts('')], ['active', 'Active', counts('active')], ['draft', 'Draft', counts('draft')], ['archived', 'Archived', counts('archived')]]} value={status} onChange={(s) => { setStatus(s); setSel([]); }} />
-      <div className="ad-search"><input placeholder="Search name, category, tag…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-      {sel.length > 0 && (
-        <div className="ad-bulk">
-          <strong>{sel.length} selected</strong>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => bulk('active')}>Publish</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => bulk('draft')}>Make draft</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => bulk('feature')}>Feature</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => bulk('unfeature')}>Unfeature</button>
-          <select className="ad-in" defaultValue="" onChange={(e) => e.target.value && bulk('category', { category_id: Number(e.target.value) })} aria-label="Move to category"><option value="">Move to category…</option>{(cats || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => confirm('Archive the selected products?') && bulk('archive')}>Archive</button>
-        </div>
-      )}
+    <Page title="Products" actions={<>
+      <Link to="/admin/products/new" className="btn btn-ghost btn-sm">Add new product</Link>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadCsv('/products.csv')}>Export CSV</button>
+    </>}>
+      <Tabs tabs={[['', 'All', counts('')], ['active', 'Published', counts('active')], ['draft', 'Drafts', counts('draft')], ['archived', 'Archived', counts('archived')]]} value={status} onChange={(s) => set('status', s)} />
+      {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-warn'} notice-x`}><span>{msg.t}</span><button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setMsg(null)}>✕</button></div>}
+      <ListToolbar bulk={BULK} selected={sel.length} onBulk={bulk}
+        filters={<>
+          <select aria-label="Category" value={cat} onChange={(e) => set('cat', e.target.value)}>
+            <option value="">All categories</option>
+            {(cats || []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <select aria-label="Stock" value={stock} onChange={(e) => set('stock', e.target.value)}>
+            <option value="">All stock</option><option value="in">In stock</option><option value="low">Low stock</option><option value="out">Out of stock</option>
+          </select>
+        </>}
+        search={q} onSearch={(v) => set('q', v)} searchLabel="Search products" placeholder="Search products…" />
+      {list && pager('')}
       <div className="card table-wrap">
-        {!list ? <p className="muted">Loading…</p> : rows.length === 0 ? <Empty>No products.</Empty> : (
-          <table className="tbl tbl-hover">
-            <thead><tr><th><input type="checkbox" aria-label="Select all" checked={sel.length === rows.length} onChange={(e) => setSel(e.target.checked ? rows.map((p) => p.id) : [])} /></th><th></th><th>Product</th><th>Status</th><th>Category</th><th>Variants</th><th>Stock</th><th>3D rack</th><th className="num">Price</th><th></th></tr></thead>
-            <tbody>{rows.map((p) => (
-              <tr key={p.id}>
-                <td><input type="checkbox" aria-label={'Select ' + p.name} checked={sel.includes(p.id)} onChange={() => setSel(sel.includes(p.id) ? sel.filter((x) => x !== p.id) : [...sel, p.id])} /></td>
-                <td style={{ width: 56 }}>{p.images[0] && <img className="ad-thumb" src={p.images[0]} alt="" />}</td>
-                <td><Link className="txtlink" to={'/admin/products/' + p.id}>{p.name}</Link>{p.featured && <span className="tagmini">featured</span>}{p.promo && <span className="tagmini tag-red">{p.promo.badge || 'sale'}</span>}</td>
-                <td><span className={`status status-${p.status === 'active' ? 'delivered' : p.status === 'draft' ? 'pending' : 'cancelled'}`}>{p.status}</span></td>
-                <td>{p.category || '—'}</td>
-                <td>{p.variants.length}</td>
-                <td className={p.stock === 0 ? 'err' : ''}>{p.stock}</td>
-                <td>{p.rack_slot != null ? `Hanger ${p.rack_slot + 1}` : '—'}</td>
-                <td className="num">{p.promo ? <><s className="muted small">{money(p.base_price)}</s> {money(p.price)}</> : money(p.base_price)}</td>
-                <td className="num"><button type="button" className="btn btn-ghost btn-sm" onClick={() => dup(p.id)} title="Duplicate">Duplicate</button></td>
-              </tr>
-            ))}</tbody>
+        {!list ? <p className="muted ad-box-pad">Loading…</p> : shown.length === 0 ? <Empty>{list.length ? 'No products match these filters.' : 'No products yet.'}</Empty> : (
+          <table className="tbl wp-list">
+            <thead><tr>
+              <th className="chk"><CheckAll rows={shown} sel={sel} setSel={setSel} /></th>
+              <th style={{ width: 52 }} aria-label="Image"></th><th>Name</th><th className="hide-sm">SKU</th><th>Stock</th><th className="num">Price</th><th className="hide-sm">Categories</th><th>Status</th><th className="hide-sm">Date</th>
+            </tr></thead>
+            <tbody>{shown.map((p) => {
+              const [sk, sl] = stockOf(p);
+              const skus = p.variants.map((v) => v.sku).filter(Boolean);
+              return (
+                <tr key={p.id}>
+                  <td className="chk"><input type="checkbox" aria-label={'Select ' + p.name} checked={sel.includes(p.id)} onChange={() => setSel(sel.includes(p.id) ? sel.filter((x) => x !== p.id) : [...sel, p.id])} /></td>
+                  <td>{p.images[0] ? <img className="ad-thumb" src={p.images[0]} alt="" /> : <span className="ad-thumb ad-thumb-empty" />}</td>
+                  <td className="col-title">
+                    <Link className="rowtitle" to={'/admin/products/' + p.id}>{p.name}</Link>
+                    {p.featured && <span className="tagmini">featured</span>}{p.promo && <span className="tagmini tag-red">{p.promo.badge || 'sale'}</span>}
+                    <div className="sub">ID: {p.id}{p.rack_slot != null ? ` · Hanger ${p.rack_slot + 1}` : ''} · {p.variants.length} variant{p.variants.length === 1 ? '' : 's'}</div>
+                    <RowActions items={[
+                      ['Edit', '/admin/products/' + p.id],
+                      ['Duplicate', () => dup(p.id)],
+                      p.status === 'active' ? ['View', '/product/' + p.slug] : ['Publish', () => act('active', [p.id])],
+                      p.status !== 'archived' ? ['Archive', () => confirm(`Archive “${p.name}”?`) && act('archive', [p.id]), 'danger'] : ['Restore as draft', () => act('draft', [p.id])],
+                    ]} />
+                  </td>
+                  <td className="small hide-sm">{skus[0] || '—'}{skus.length > 1 && <div className="sub">+{skus.length - 1} more</div>}</td>
+                  <td className={'small stock-' + sk}>{sl}</td>
+                  <td className="num">{p.promo ? <><s className="muted small">{money(p.base_price)}</s><br /><strong>{money(p.price)}</strong></> : <strong>{money(p.base_price)}</strong>}</td>
+                  <td className="small hide-sm">{p.category ? <button type="button" className="txtlink" onClick={() => set('cat', String(p.category_id))}>{p.category}</button> : '—'}</td>
+                  <td><span className={`status status-${(P_STATUS[p.status] || [])[1] || 'pending'}`}>{(P_STATUS[p.status] || [p.status])[0]}</span></td>
+                  <td className="small hide-sm">{p.status === 'active' ? 'Published' : 'Last modified'}<div className="sub">{fmtDate(p.created_at)}</div></td>
+                </tr>
+              );
+            })}</tbody>
           </table>
         )}
       </div>
+      {list && rows.length > 0 && pager('wp-bottom')}
     </Page>
   );
 }

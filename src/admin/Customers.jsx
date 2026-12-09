@@ -1,38 +1,51 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, money, fmtDate, fmtDateTime, countryName } from '../lib/api.js';
-import { Page, Status, useLoad, Empty, Tabs, AiButton, downloadCsv, Modal } from './ui.jsx';
+import { Page, Status, useLoad, Empty, Tabs, AiButton, downloadCsv, Modal, ListToolbar, Pagination, RowActions } from './ui.jsx';
 
-const SEGMENTS = [['', 'Everyone'], ['repeat', 'Repeat buyers'], ['vip', 'VIP (200+ spent)'], ['accounts', 'Have an account'], ['subscribed', 'Newsletter'], ['no_orders', 'No orders yet']];
+const SEGMENTS = [['', 'All'], ['repeat', 'Repeat buyers'], ['vip', 'VIP (200+ spent)'], ['accounts', 'Have an account'], ['subscribed', 'Newsletter'], ['no_orders', 'No orders yet']];
+const C_PER = 25;
 
 export function Customers() {
-  const [q, setQ] = useState('');
-  const [seg, setSeg] = useState('');
+  const [sp, setSp] = useSearchParams();
+  const q = sp.get('q') || '', seg = sp.get('segment') || '', page = Number(sp.get('page') || 1);
+  const set = (k, v) => { const n = new URLSearchParams(sp); v ? n.set(k, v) : n.delete(k); if (k !== 'page') n.delete('page'); setSp(n); };
   const [rows] = useLoad(`/admin/customers?q=${encodeURIComponent(q)}&segment=${seg}`, [q, seg]);
-  const nav = useNavigate();
+  const pages = rows ? Math.max(1, Math.ceil(rows.length / C_PER)) : 1;
+  const shown = (rows || []).slice((page - 1) * C_PER, page * C_PER);
+  const pager = (cls) => <div className={cls}><Pagination total={rows.length} page={page} pages={pages} onPage={(n) => set('page', String(n))} /></div>;
   return (
-    <Page title="Customers" sub="Everyone who has ordered, signed up or created an account."
-      actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadCsv(`/customers?format=csv&segment=${seg}`)}>Export CSV</button>}>
-      <Tabs tabs={SEGMENTS} value={seg} onChange={setSeg} />
-      <div className="ad-search"><input placeholder="Search name, email or tag…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    <Page title="Customers" actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadCsv(`/customers?format=csv&segment=${seg}`)}>Export CSV</button>}>
+      <Tabs tabs={SEGMENTS} value={seg} onChange={(k) => set('segment', k)} />
+      <ListToolbar search={q} onSearch={(v) => set('q', v)} searchLabel="Search customers" placeholder="Name, email or tag…" />
+      {rows && pager('')}
       <div className="card table-wrap">
-        {!rows ? <p className="muted">Loading…</p> : rows.length === 0 ? <Empty>No customers match.</Empty> : (
-          <table className="tbl tbl-hover">
-            <thead><tr><th>Customer</th><th>Orders</th><th>Last order</th><th>Account</th><th>Newsletter</th><th>Tags</th><th className="num">Spent</th></tr></thead>
-            <tbody>{rows.map((c) => (
-              <tr key={c.id} onClick={() => nav('/admin/customers/' + c.id)} style={{ cursor: 'pointer' }}>
-                <td><strong>{c.name || '—'}</strong>{c.blocked ? <span className="tagmini tag-red">blocked</span> : null}<div className="muted small">{c.email}</div></td>
-                <td>{c.orders}</td>
-                <td className="small">{fmtDate(c.last_order) || '—'}</td>
-                <td>{c.has_account ? 'Yes' : 'Guest'}</td>
-                <td>{c.subscribed ? '✓' : ''}</td>
-                <td>{String(c.tags || '').split(',').filter(Boolean).map((t) => <span key={t} className="tagmini">{t.trim()}</span>)}</td>
-                <td className="num">{money(c.spent)}</td>
+        {!rows ? <p className="muted ad-box-pad">Loading…</p> : rows.length === 0 ? <Empty>No customers match.</Empty> : (
+          <table className="tbl wp-list">
+            <thead><tr><th>Customer</th><th className="hide-sm">Email</th><th className="num">Orders</th><th className="num">Total spent</th><th className="hide-sm">Last order</th><th className="hide-sm">Account</th><th className="hide-sm">Tags</th></tr></thead>
+            <tbody>{shown.map((c) => (
+              <tr key={c.id}>
+                <td className="col-title">
+                  <Link className="rowtitle" to={'/admin/customers/' + c.id}>{c.name || c.email}</Link>
+                  {c.blocked ? <span className="tagmini tag-red">blocked</span> : null}
+                  <RowActions items={[
+                    ['View', '/admin/customers/' + c.id],
+                    c.orders > 0 && ['Orders', '/admin/orders?q=' + encodeURIComponent(c.email)],
+                    ['Email', 'mailto:' + c.email],
+                  ]} />
+                </td>
+                <td className="small hide-sm">{c.email}</td>
+                <td className="num">{c.orders}</td>
+                <td className="num"><strong>{money(c.spent)}</strong></td>
+                <td className="small hide-sm">{fmtDate(c.last_order) || '—'}</td>
+                <td className="small hide-sm">{c.has_account ? 'Registered' : 'Guest'}{c.subscribed ? <div className="sub">Newsletter ✓</div> : null}</td>
+                <td className="hide-sm">{String(c.tags || '').split(',').filter(Boolean).map((t) => <span key={t} className="tagmini">{t.trim()}</span>)}</td>
               </tr>
             ))}</tbody>
           </table>
         )}
       </div>
+      {rows && rows.length > 0 && pager('wp-bottom')}
     </Page>
   );
 }

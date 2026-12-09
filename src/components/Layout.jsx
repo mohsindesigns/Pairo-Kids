@@ -30,6 +30,8 @@ function Header() {
   const nav = useNavigate();
   const loc = useLocation();
   useEffect(() => { setMenu(false); setSearch(false); }, [loc.pathname, loc.search]);
+  // the boot loader in index.html belongs to the home page's 3D rack intro; everywhere else, drop it once we've rendered
+  useEffect(() => { if (loc.pathname !== '/' && window.__bootHide) window.__bootHide(); }, [loc.pathname]);
   const go = (e) => { e.preventDefault(); if (q.trim()) nav('/shop?q=' + encodeURIComponent(q.trim())); };
   // Shop all · store categories (Boys / Girls / Kids) · size finder
   const catLinks = (content.menu || []).slice(0, 3).map((c) => ['/shop/' + c.slug, c.name.replace(/\s+clothing$/i, '')]);
@@ -88,9 +90,9 @@ function Footer() {
         <nav className="fnav" aria-label="Shop">
           <span className="eyebrow">Shop</span>
           <Link to="/shop">Shop all</Link>
-          <Link to="/shop?age=baby">Baby 0–24m</Link>
-          <Link to="/shop?age=toddler">Toddler 2–5y</Link>
+          {(content.menu || []).slice(0, 3).map((c) => <Link key={c.slug} to={'/shop/' + c.slug}>{c.name.replace(/\s+clothing$/i, '')}</Link>)}
           <Link to="/#rack">The 3D rack</Link>
+          <Link to="/blog">Blog</Link>
         </nav>
         <nav className="fnav" aria-label="Help">
           <span className="eyebrow">Help</span>

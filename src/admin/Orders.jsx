@@ -1,64 +1,79 @@
 import React, { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, money, fmtDate, fmtDateTime, countryName, sizeLabel, COUNTRIES } from '../lib/api.js';
-import { Page, Status, Pay, useLoad, Modal, Empty, toCents, AiButton, Tabs, downloadCsv } from './ui.jsx';
+import { Page, Status, Pay, useLoad, Modal, Empty, toCents, AiButton, Tabs, downloadCsv, ListToolbar, Pagination, RowActions, CheckAll } from './ui.jsx';
 
 const TABS = [['', 'All'], ['to_fulfil', 'To ship'], ['pending', 'Awaiting payment'], ['shipped', 'Shipped'], ['delivered', 'Delivered'], ['cancelled', 'Cancelled'], ['refunded', 'Refunded']];
+const PAY_NAME = { stripe: 'Card', cod: 'Cash on delivery', bank: 'Bank transfer', manual: 'Manual' };
+const payName = (m) => PAY_NAME[m] || (m ? m[0].toUpperCase() + m.slice(1) : '—');
+const BULK = [['processing', 'Change status to packing'], ['shipped', 'Change status to shipped'], ['delivered', 'Change status to delivered'], ['pick', 'Print pick list']];
 
 export function Orders() {
   const [sp, setSp] = useSearchParams();
-  const status = sp.get('status') || '', q = sp.get('q') || '', page = sp.get('page') || '1';
-  const [search, setSearch] = useState(q);
+  const nav = useNavigate();
+  const status = sp.get('status') || '', q = sp.get('q') || '', page = Number(sp.get('page') || 1), pay = sp.get('pay') || '';
   const [sel, setSel] = useState([]);
-  const [msg, setMsg] = useState('');
-  const [d, reload] = useLoad(`/admin/orders?status=${status}&q=${encodeURIComponent(q)}&page=${page}`);
+  const [msg, setMsg] = useState(null);
+  const [d, reload] = useLoad(`/admin/orders?status=${status}&pay=${encodeURIComponent(pay)}&q=${encodeURIComponent(q)}&page=${page}`);
   const set = (k, v) => { const n = new URLSearchParams(sp); v ? n.set(k, v) : n.delete(k); if (k !== 'page') n.delete('page'); setSp(n); setSel([]); };
   const count = (k) => !d ? '' : k === 'to_fulfil' ? (d.counts.paid || 0) + (d.counts.processing || 0) : k ? d.counts[k] || 0 : Object.values(d.counts).reduce((a, b) => a + b, 0);
-  const pages = d ? Math.ceil(d.total / d.per) : 1;
+  const pages = d ? Math.max(1, Math.ceil(d.total / d.per)) : 1;
   const toggle = (n) => setSel(sel.includes(n) ? sel.filter((x) => x !== n) : [...sel, n]);
-  const bulk = async (action) => {
-    const r = await api('/admin/orders/bulk', { body: { numbers: sel, action } });
-    setMsg(`${r.done.length} updated${r.skipped.length ? `, ${r.skipped.length} skipped (wrong status)` : ''}.`); setSel([]); reload();
+  const run = async (action, numbers) => {
+    if (action === 'pick') return nav('/admin/delivery?pick=' + numbers.join(','));
+    try {
+      const r = await api('/admin/orders/bulk', { body: { numbers, action } });
+      setMsg({ ok: true, t: `${r.done.length} order${r.done.length === 1 ? '' : 's'} updated.${r.skipped.length ? ` ${r.skipped.length} skipped because their status doesn't allow that step.` : ''}` });
+    } catch (e) { setMsg({ ok: false, t: e.message }); }
+    setSel([]); reload();
   };
+  const pager = (cls) => d && <div className={cls}><Pagination total={d.total} page={page} pages={pages} onPage={(n) => set('page', String(n))} /></div>;
   return (
-    <Page title="Orders" sub="Every order placed through checkout." actions={<button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadCsv('/orders.csv')}>Export CSV</button>}>
+    <Page title="Orders" actions={<>
+      <Link className="btn btn-ghost btn-sm" to="/admin/delivery">Delivery & pick lists</Link>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={() => downloadCsv('/orders.csv')}>Export CSV</button>
+    </>}>
       <Tabs tabs={TABS.map(([k, l]) => [k, l, count(k)])} value={status} onChange={(k) => set('status', k)} />
-      <form className="ad-search" onSubmit={(e) => { e.preventDefault(); set('q', search.trim()); }}>
-        <input placeholder="Search order #, name, email, tracking…" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <button className="btn btn-ghost btn-sm">Search</button>
-      </form>
-      {sel.length > 0 && (
-        <div className="ad-bulk">
-          <strong>{sel.length} selected</strong>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => bulk('processing')}>Mark packing</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => bulk('shipped')}>Mark shipped</button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => bulk('delivered')}>Mark delivered</button>
-          <Link className="btn btn-ghost btn-sm" to={'/admin/delivery?pick=' + sel.join(',')}>Pick list</Link>
-          <button type="button" className="txtlink small" onClick={() => setSel([])}>Clear</button>
-        </div>
-      )}
-      {msg && <p className="notice">{msg}</p>}
+      {msg && <div className={`notice ${msg.ok ? 'notice-ok' : 'notice-warn'} notice-x`}><span>{msg.t}</span><button type="button" className="icon-btn" aria-label="Dismiss" onClick={() => setMsg(null)}>✕</button></div>}
+      <ListToolbar
+        bulk={BULK} selected={sel.length} onBulk={(a) => run(a, sel)}
+        filters={<select aria-label="Payment method" value={pay} onChange={(e) => set('pay', e.target.value)}>
+          <option value="">All payment methods</option>
+          {(d?.methods || []).map((m) => <option key={m} value={m}>{payName(m)}</option>)}
+        </select>}
+        search={q} onSearch={(v) => set('q', v)} searchLabel="Search Orders" placeholder="Search orders…" />
+      {pager('')}
       <div className="card table-wrap">
-        {!d ? <p className="muted">Loading…</p> : d.orders.length === 0 ? <Empty>No orders here.</Empty> : (
-          <table className="tbl tbl-hover">
-            <thead><tr><th><input type="checkbox" aria-label="Select all" checked={sel.length === d.orders.length} onChange={(e) => setSel(e.target.checked ? d.orders.map((o) => o.number) : [])} /></th><th>Order</th><th>Date</th><th>Customer</th><th>Items</th><th>Payment</th><th>Status</th><th>Ship to</th><th className="num">Total</th></tr></thead>
+        {!d ? <p className="muted ad-box-pad">Loading…</p> : d.orders.length === 0 ? <Empty>{q || pay ? 'No orders match these filters.' : 'No orders found.'}</Empty> : (
+          <table className="tbl wp-list">
+            <thead><tr>
+              <th className="chk"><CheckAll rows={d.orders} sel={sel} setSel={setSel} id={(o) => o.number} /></th>
+              <th>Order</th><th>Date</th><th>Status</th><th className="hide-sm">Ship to</th><th>Payment</th><th className="num">Total</th>
+            </tr></thead>
             <tbody>{d.orders.map((o) => (
               <tr key={o.number}>
-                <td><input type="checkbox" aria-label={'Select order ' + o.number} checked={sel.includes(o.number)} onChange={() => toggle(o.number)} /></td>
-                <td><Link to={'/admin/orders/' + o.number} className="txtlink">#{o.number}</Link></td>
-                <td className="small">{fmtDateTime(o.created_at)}</td>
-                <td>{o.name}<div className="muted small">{o.email}</div></td>
-                <td>{o.item_count}</td>
-                <td><Pay s={o.payment_status} /></td>
-                <td><Status s={o.status} />{o.tracking_number && <div className="muted small">{o.tracking_number}</div>}</td>
-                <td className="small">{o.country} · {o.shipping_method}</td>
-                <td className="num">{money(o.total, o.currency)}</td>
+                <td className="chk"><input type="checkbox" aria-label={'Select order ' + o.number} checked={sel.includes(o.number)} onChange={() => toggle(o.number)} /></td>
+                <td className="col-title">
+                  <Link className="rowtitle" to={'/admin/orders/' + o.number}>#{o.number} {o.name}</Link>
+                  <RowActions items={[
+                    ['View', '/admin/orders/' + o.number],
+                    o.status === 'paid' && ['Start packing', () => run('processing', [o.number])],
+                    ['paid', 'processing'].includes(o.status) && ['Ship…', '/admin/orders/' + o.number],
+                    o.status === 'shipped' && ['Mark delivered', () => run('delivered', [o.number])],
+                    ['paid', 'processing'].includes(o.status) && ['Pick list', () => run('pick', [o.number])],
+                  ]} />
+                </td>
+                <td className="small">{fmtDate(o.created_at)}<div className="sub">{new Date(o.created_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</div></td>
+                <td><Status s={o.status} />{o.tracking_number && <div className="sub">{o.tracking_number}</div>}</td>
+                <td className="small hide-sm">{o.name}<div className="sub">{[o.city, o.country && countryName(o.country)].filter(Boolean).join(', ')}{o.shipping_method ? ' · ' + o.shipping_method : ''}</div></td>
+                <td><Pay s={o.payment_status} /><div className="sub">{payName(o.payment_method)}</div></td>
+                <td className="num"><strong>{money(o.total, o.currency)}</strong><div className="sub">{o.item_count || 0} item{o.item_count === 1 ? '' : 's'}</div></td>
               </tr>
             ))}</tbody>
           </table>
         )}
       </div>
-      {pages > 1 && <div className="pager">{Array.from({ length: pages }).map((_, i) => <button type="button" key={i} className={String(i + 1) === page ? 'on' : ''} onClick={() => set('page', String(i + 1))}>{i + 1}</button>)}</div>}
+      {d && d.total > 0 && pager('wp-bottom')}
     </Page>
   );
 }
